@@ -1,0 +1,197 @@
+/* Spy-movie styling for /dossier: a terminal that hands over a paper dossier. */
+
+.dd-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow-y: auto;
+  background: #050806;
+  color: #7dffa0;
+  font-family: var(--font-mono);
+}
+
+/* Faint CRT scanlines over the terminal. */
+.dd-screen::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 0) 0 2px,
+    rgb(0 0 0 / 0.25) 2px 3px
+  );
+}
+
+.dd-glow {
+  text-shadow: 0 0 8px rgb(125 255 160 / 0.45);
+}
+
+.dd-cursor::after {
+  content: "_";
+  animation: dd-blink 1s steps(1) infinite;
+}
+
+.dd-clock {
+  color: #ff4d4d;
+  text-shadow: 0 0 8px rgb(255 77 77 / 0.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.dd-boot-line {
+  opacity: 0;
+  animation: dd-appear 0.01s forwards;
+}
+
+.dd-denied {
+  animation: dd-flash 0.6s;
+}
+
+.dd-granted {
+  color: #7dffa0;
+  animation: dd-appear 0.01s forwards;
+}
+
+/* The paper dossier. */
+.dd-dossier {
+  position: relative;
+  background: #e9dcb8;
+  color: #2a2418;
+  font-family: "Courier New", Courier, ui-monospace, monospace;
+  box-shadow:
+    0 20px 60px rgb(0 0 0 / 0.6),
+    inset 0 0 80px rgb(120 90 40 / 0.25);
+  animation: dd-slide-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.dd-classified {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  border: 3px solid #b3261e;
+  color: #b3261e;
+  padding: 0.15rem 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  transform: rotate(6deg);
+  opacity: 0.8;
+}
+
+.dd-stamp {
+  display: inline-block;
+  border: 4px double #b3261e;
+  color: #b3261e;
+  padding: 0.3rem 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  transform: rotate(-8deg);
+  animation: dd-thump 0.35s ease-out both;
+}
+
+.dd-ash {
+  animation: dd-ash 4.5s ease-in forwards;
+}
+
+.dd-shake {
+  animation: dd-shake 0.4s linear infinite;
+}
+
+.dd-static {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.12;
+  background:
+    repeating-radial-gradient(#fff 0 0.5px, transparent 0.5px 2px),
+    repeating-linear-gradient(90deg, #888 0 1px, transparent 1px 3px);
+  animation: dd-static 0.2s steps(4) infinite;
+}
+
+@keyframes dd-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes dd-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dd-flash {
+  0%,
+  100% {
+    background: transparent;
+  }
+  20% {
+    background: rgb(255 40 40 / 0.35);
+  }
+}
+
+@keyframes dd-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(60px) rotate(-1.5deg);
+  }
+}
+
+@keyframes dd-thump {
+  from {
+    opacity: 0;
+    transform: rotate(-8deg) scale(3);
+  }
+}
+
+@keyframes dd-ash {
+  40% {
+    filter: sepia(1) brightness(0.6);
+  }
+  to {
+    filter: sepia(1) brightness(0.1) blur(6px);
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+  }
+}
+
+@keyframes dd-shake {
+  25% {
+    transform: translate(2px, -1px);
+  }
+  50% {
+    transform: translate(-2px, 1px);
+  }
+  75% {
+    transform: translate(1px, 2px);
+  }
+}
+
+@keyframes dd-static {
+  to {
+    background-position:
+      7px 3px,
+      2px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dd-cursor::after,
+  .dd-static,
+  .dd-shake {
+    animation: none;
+  }
+  .dd-dossier,
+  .dd-stamp,
+  .dd-denied {
+    animation-duration: 0.01s;
+  }
+  .dd-ash {
+    animation: dd-fade 1s forwards;
+  }
+}
+
+@keyframes dd-fade {
+  to {
+    opacity: 0;
+  }
+}

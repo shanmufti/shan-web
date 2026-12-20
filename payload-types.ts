@@ -77,6 +77,7 @@ export interface Config {
     'gear-configs': GearConfig;
     'food-tour-photos': FoodTourPhoto;
     users: User;
+    'dead-drops': DeadDrop;
     'unlock-attempts': UnlockAttempt;
     'food-ratings': FoodRating;
     'plan-responses': PlanResponse;
@@ -117,6 +118,7 @@ export interface Config {
     'gear-configs': GearConfigsSelect<false> | GearConfigsSelect<true>;
     'food-tour-photos': FoodTourPhotosSelect<false> | FoodTourPhotosSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
+    'dead-drops': DeadDropsSelect<false> | DeadDropsSelect<true>;
     'unlock-attempts': UnlockAttemptsSelect<false> | UnlockAttemptsSelect<true>;
     'food-ratings': FoodRatingsSelect<false> | FoodRatingsSelect<true>;
     'plan-responses': PlanResponsesSelect<false> | PlanResponsesSelect<true>;
@@ -758,6 +760,7 @@ export interface FoodTourPhoto {
   participantId?: string | null;
   name?: string | null;
   caption?: string | null;
+  prefix?: string | null;
   updatedAt: string;
   createdAt: string;
   url?: string | null;
@@ -804,6 +807,54 @@ export interface User {
     | null;
   password?: string | null;
   collection: 'users';
+}
+/**
+ * A letter for one reader. The link and passphrase open it for a limited time, then it's destroyed. To send it again, open the drop, tick New link and save.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "dead-drops".
+ */
+export interface DeadDrop {
+  id: number;
+  /**
+   * Only you see this, e.g. who it's for.
+   */
+  label: string;
+  /**
+   * Shown to the reader after the passphrase.
+   */
+  letter: string;
+  /**
+   * Shown after they accept the mission.
+   */
+  confirmationPhrase?: string | null;
+  /**
+   * Case and extra spaces are ignored. Only a hash is stored; leave blank to keep the current one.
+   */
+  passphrase?: string | null;
+  passphraseHash?: string | null;
+  /**
+   * How long the letter stays readable once the right passphrase is entered.
+   */
+  sessionMinutes?: number | null;
+  openedAt?: string | null;
+  expiresAt?: string | null;
+  acceptedAt?: string | null;
+  burnedAt?: string | null;
+  /**
+   * Set automatically when the drop is created.
+   */
+  token?: string | null;
+  /**
+   * Send this, and the passphrase separately.
+   */
+  link?: string | null;
+  /**
+   * Tick and save to send this letter again: it gets a new link and a fresh clock, and the old link stops working.
+   */
+  refreshLink?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1021,6 +1072,7 @@ export interface VaultFile {
    */
   title?: string | null;
   notes?: string | null;
+  prefix?: string | null;
   updatedAt: string;
   createdAt: string;
   url?: string | null;
@@ -1503,6 +1555,10 @@ export interface PayloadLockedDocument {
         value: number | User;
       } | null)
     | ({
+        relationTo: 'dead-drops';
+        value: number | DeadDrop;
+      } | null)
+    | ({
         relationTo: 'unlock-attempts';
         value: number | UnlockAttempt;
       } | null)
@@ -1951,6 +2007,7 @@ export interface FoodTourPhotosSelect<T extends boolean = true> {
   participantId?: T;
   name?: T;
   caption?: T;
+  prefix?: T;
   updatedAt?: T;
   createdAt?: T;
   url?: T;
@@ -1998,6 +2055,27 @@ export interface UsersSelect<T extends boolean = true> {
         createdAt?: T;
         expiresAt?: T;
       };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "dead-drops_select".
+ */
+export interface DeadDropsSelect<T extends boolean = true> {
+  label?: T;
+  letter?: T;
+  confirmationPhrase?: T;
+  passphrase?: T;
+  passphraseHash?: T;
+  sessionMinutes?: T;
+  openedAt?: T;
+  expiresAt?: T;
+  acceptedAt?: T;
+  burnedAt?: T;
+  token?: T;
+  link?: T;
+  refreshLink?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2110,6 +2188,7 @@ export interface VaultFilesSelect<T extends boolean = true> {
   originalFilename?: T;
   title?: T;
   notes?: T;
+  prefix?: T;
   updatedAt?: T;
   createdAt?: T;
   url?: T;

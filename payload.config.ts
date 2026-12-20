@@ -32,6 +32,7 @@ import { Tech } from "./collections/Tech";
 import { Travel } from "./collections/Travel";
 import { UnlockAttempts } from "./collections/UnlockAttempts";
 import { Users } from "./collections/Users";
+import { DeadDrops } from "./collections/DeadDrops";
 import { FileDrops } from "./collections/FileDrops";
 import { Snippets } from "./collections/Snippets";
 import { SplitExpenses } from "./collections/SplitExpenses";
@@ -114,6 +115,7 @@ export default buildConfig({
       SharedLists,
       Plans,
       SplitGroups,
+      DeadDrops,
     ].map(withCollectionRevalidation),
     UnlockAttempts,
     FoodRatings,
