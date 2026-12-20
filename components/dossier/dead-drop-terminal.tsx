@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import {
   acceptDossier,
@@ -10,13 +16,64 @@ import {
 } from "@/lib/actions/dead-drops";
 import type { DropState } from "@/lib/dead-drops";
 
+import {
+  armSound,
+  playAlarmHit,
+  playBoom,
+  playCountdownBeep,
+  startFire,
+} from "./dead-drop-sound";
 import "./dead-drop-terminal.css";
 
 type View =
-  "sealed" | "open" | "reading" | "accepted" | "burning" | "burned" | "expired";
+  | "sealed"
+  | "open"
+  | "reading"
+  | "accepted"
+  | "burning"
+  | "exploding"
+  | "burned"
+  | "expired";
 
 const TYPE_MS = 15;
 const BURN_SECONDS = 5;
+const EXPLOSION_MS = 1400;
+
+/** Repeatable 0–1 noise, so the fire looks random but renders the same every time. */
+function noise(i: number, salt: number): number {
+  const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+const FLAMES = Array.from({ length: 18 }, (_, i) => ({
+  id: `flame-${String(i)}`,
+  x: `${String(-6 + i * 6 + noise(i, 1) * 4)}%`,
+  w: `${String(9 + noise(i, 2) * 9)}vw`,
+  h: `${String(22 + noise(i, 3) * 30)}vh`,
+  d: `${String(0.35 + noise(i, 4) * 0.4)}s`,
+  delay: `${String(-noise(i, 5))}s`,
+}));
+
+const EMBERS = Array.from({ length: 24 }, (_, i) => ({
+  id: `ember-${String(i)}`,
+  x: `${String(noise(i, 6) * 100)}%`,
+  drift: `${String((noise(i, 7) - 0.5) * 160)}px`,
+  d: `${String(1.6 + noise(i, 8) * 1.6)}s`,
+  delay: `${String(noise(i, 9) * 2.5)}s`,
+}));
+
+const DEBRIS = Array.from({ length: 28 }, (_, i) => ({
+  id: `debris-${String(i)}`,
+  a: `${String(i * (360 / 28) + noise(i, 10) * 10)}deg`,
+  dist: `${String(35 + noise(i, 11) * 30)}vmax`,
+  s: `${String(4 + noise(i, 12) * 8)}px`,
+  delay: `${String(noise(i, 13) * 0.12)}s`,
+}));
+
+/** Inline CSS custom properties for the particles. */
+function vars(values: Record<string, string>): CSSProperties {
+  return values;
+}
 const BOOT_LINES = [
   "ESTABLISHING SECURE LINK ........ OK",
   "VERIFYING HANDSET ............... OK",
@@ -61,6 +118,8 @@ export function DeadDropTerminal({
   const [error, setError] = useState("");
   const [denials, setDenials] = useState(0);
   const [busy, setBusy] = useState(false);
+  const exploded = useRef(false);
+  const stopFire = useRef<(() => void) | null>(null);
 
   const clockRunning =
     view === "open" || view === "reading" || view === "accepted";
@@ -69,6 +128,29 @@ export function DeadDropTerminal({
     setLetter("");
     setPhrase("");
     setPassphrase("");
+  }
+
+  /** Blows the dossier up, then runs `finish` once both the blast and `after` are done. */
+  function explode(after: Promise<() => void>) {
+    if (exploded.current) return;
+    exploded.current = true;
+    wipe();
+    setView("exploding");
+    stopFire.current?.();
+    stopFire.current = null;
+    playBoom();
+    const blast = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, EXPLOSION_MS);
+    });
+    void Promise.all([after, blast]).then(([finish]) => {
+      finish();
+    });
+  }
+
+  function afterBurn(state: DropState | null): () => void {
+    return () => {
+      apply(state?.state === "destroyed" ? state : null);
+    };
   }
 
   function apply(state: DropState | null) {
@@ -87,36 +169,44 @@ export function DeadDropTerminal({
     }
   }
 
-  // Tick the countdown; at zero, drop everything held in the browser.
+  // Tick the countdown; at zero, drop everything held in the browser, and
+  // blow the dossier up if it's on screen.
   useEffect(() => {
     if (!clockRunning || !expiresAt) return undefined;
     const tick = () => {
       const left = Date.parse(expiresAt) - (Date.now() + skew);
       setRemaining(left);
-      if (left <= 0) {
+      if (left > 0) return;
+      if (view === "open") {
         wipe();
         setView("expired");
+      } else {
+        explode(
+          Promise.resolve(() => {
+            setView("expired");
+          }),
+        );
       }
     };
     const id = window.setInterval(tick, 250);
     return () => {
       window.clearInterval(id);
     };
-  }, [clockRunning, expiresAt, skew]);
+    // explode/wipe only set state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clockRunning, expiresAt, skew, view]);
 
   // Self-destruct countdown, then destroy on the server.
   useEffect(() => {
     if (view !== "burning") return undefined;
+    playCountdownBeep(burnCount);
     const id = window.setTimeout(() => {
       if (burnCount > 1) {
         setBurnCount(burnCount - 1);
         return;
       }
       const pass = passphrase;
-      wipe();
-      void burnDossier(token, pass).then((state) => {
-        apply(state?.state === "destroyed" ? state : null);
-      });
+      explode(burnDossier(token, pass).then(afterBurn));
     }, 1000);
     return () => {
       window.clearTimeout(id);
@@ -125,7 +215,16 @@ export function DeadDropTerminal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, burnCount, token]);
 
+  // Put the fire out if the page goes away mid-burn.
+  useEffect(() => {
+    const fire = stopFire;
+    return () => {
+      fire.current?.();
+    };
+  }, []);
+
   async function onOpen() {
+    armSound();
     setBusy(true);
     apply(await openDossier(token));
     setBusy(false);
@@ -133,6 +232,7 @@ export function DeadDropTerminal({
 
   async function onSubmit() {
     if (!passphrase.trim()) return;
+    armSound();
     setBusy(true);
     setError("");
     const result = await unlockDossier(token, passphrase);
@@ -151,6 +251,7 @@ export function DeadDropTerminal({
   }
 
   async function onAccept() {
+    armSound();
     setBusy(true);
     const result = await acceptDossier(token, passphrase);
     setBusy(false);
@@ -163,19 +264,30 @@ export function DeadDropTerminal({
   }
 
   function onBurn() {
+    armSound();
+    playAlarmHit();
+    stopFire.current = startFire();
     setBurnCount(BURN_SECONDS);
     setView("burning");
   }
 
   const shaking = view === "burning" && burnCount <= 2;
+  const quaking = view === "exploding";
 
   return (
-    <div className={`dd-screen ${shaking ? "dd-shake" : ""}`}>
+    <div className="dd-screen">
       {view === "burned" || view === "expired" ? (
         <div className="dd-static" aria-hidden="true" />
       ) : null}
+      {view === "burning" ? <Fire /> : null}
+      {view === "burning" ? <SelfDestruct count={burnCount} /> : null}
+      {view === "exploding" ? <Explosion /> : null}
 
-      <div className="relative mx-auto flex min-h-full max-w-2xl flex-col px-5 py-6 sm:px-8 sm:py-10">
+      {/* Shake the content, not the scrolling screen, so the fixed fire,
+          countdown and explosion stay on screen. */}
+      <div
+        className={`relative mx-auto flex min-h-full max-w-2xl flex-col px-5 py-6 sm:px-8 sm:py-10 ${shaking ? "dd-shake" : ""} ${quaking ? "dd-quake" : ""}`}
+      >
         <header className="flex items-baseline justify-between gap-4 text-xs tracking-[0.2em] sm:text-sm">
           <span className="dd-glow">MI6 // SECURE TERMINAL</span>
           {clockRunning && remaining !== null ? (
@@ -207,7 +319,6 @@ export function DeadDropTerminal({
               view={view}
               letter={letter}
               phrase={phrase}
-              burnCount={burnCount}
               busy={busy}
               onAccept={onAccept}
               onBurn={onBurn}
@@ -316,7 +427,6 @@ function Dossier({
   view,
   letter,
   phrase,
-  burnCount,
   busy,
   onAccept,
   onBurn,
@@ -324,7 +434,6 @@ function Dossier({
   view: "reading" | "accepted" | "burning";
   letter: string;
   phrase: string;
-  burnCount: number;
   busy: boolean;
   onAccept: () => Promise<void>;
   onBurn: () => void;
@@ -348,11 +457,6 @@ function Dossier({
   return (
     <div className="space-y-6">
       <p className="dd-granted dd-glow tracking-[0.3em]">ACCESS GRANTED</p>
-      {view === "burning" ? (
-        <p className="text-center text-sm tracking-[0.2em] text-[#ff4d4d]">
-          THIS MESSAGE WILL SELF-DESTRUCT IN {burnCount}
-        </p>
-      ) : null}
       <article
         className={`dd-dossier ${view === "burning" ? "dd-ash" : ""} rounded-sm px-5 pt-14 pb-8 sm:px-10`}
       >
@@ -410,6 +514,76 @@ function Dossier({
           </button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** The self-destruct countdown, big and centred over the flames. */
+function SelfDestruct({ count }: Readonly<{ count: number }>) {
+  return (
+    <div className="dd-self-destruct" aria-live="assertive">
+      <div className="dd-self-destruct-panel">
+        <p className="text-sm tracking-[0.3em] sm:text-lg">
+          THIS MESSAGE WILL SELF-DESTRUCT IN
+        </p>
+        <p key={count} className="dd-count">
+          {count}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Fire() {
+  return (
+    <div className="dd-fire" aria-hidden="true">
+      {FLAMES.map((f) => (
+        <span
+          key={f.id}
+          className="dd-flame"
+          style={vars({
+            "--x": f.x,
+            "--w": f.w,
+            "--h": f.h,
+            "--d": f.d,
+            "--delay": f.delay,
+          })}
+        />
+      ))}
+      {EMBERS.map((e) => (
+        <span
+          key={e.id}
+          className="dd-ember"
+          style={vars({
+            "--x": e.x,
+            "--drift": e.drift,
+            "--d": e.d,
+            "--delay": e.delay,
+          })}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Explosion() {
+  return (
+    <div className="dd-explosion" aria-hidden="true">
+      <div className="dd-boom-flash" />
+      <div className="dd-fireball" />
+      <div className="dd-shockwave" />
+      {DEBRIS.map((d) => (
+        <span
+          key={d.id}
+          className="dd-debris"
+          style={vars({
+            "--a": d.a,
+            "--dist": d.dist,
+            "--s": d.s,
+            "--delay": d.delay,
+          })}
+        />
+      ))}
     </div>
   );
 }
